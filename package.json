@@ -1,0 +1,21 @@
+{
+  "name": "myweb-chat-server",
+  "version": "4.0.0",
+  "description": "MyWeb Chat Server — Node.js + Socket.IO + MongoDB + FCM",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "migrate": "node migrate-to-mongo.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.19.2",
+    "firebase-admin": "^12.1.1",
+    "mongodb": "^6.8.0",
+    "socket.io": "^4.7.5",
+    "uuid": "^9.0.1"
+  }
+}
