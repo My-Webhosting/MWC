@@ -255,7 +255,7 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);heigh
       </div>
     </div>
 
-    <input id="server-url-input" type="hidden" value="https://empire-treating-medicaid-sub.trycloudflare.com" />
+    <input id="server-url-input" type="hidden" value="https://mwc3.onrender.com" />
 
     <div class="auth-tabs">
       <button class="auth-tab on" onclick="switchTab('login')">Sign In</button>
@@ -585,10 +585,7 @@ async function initFCM() {
       body: JSON.stringify({ appwriteId: me.$id, token }),
     });
     // Handle foreground messages (app is open)
-    fbMessaging.onMessage(payload => {
-      const { title, body } = payload.notification || {};
-      toast(`🔔 ${body || title || 'New notification'}`, 'i');
-    });
+    fbMessaging.onMessage(() => { /* foreground: socket already handles it */ });
     console.log('🔥 FCM token registered');
   } catch(e) {
     console.warn('FCM setup failed:', e.message);

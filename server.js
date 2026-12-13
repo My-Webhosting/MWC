@@ -169,6 +169,34 @@ function userPublic(u) {
 function isDev(username) { return DEV_USERS.includes((username||'').toLowerCase()); }
 function getFriendship(a,b){ return Object.values(db.friendships).find(f=>(f.userA===a&&f.userB===b)||(f.userA===b&&f.userB===a)); }
 
+// Send a data-only FCM push (service worker displays it). Safe to call for online users too:
+// the page ignores foreground pushes, the service worker shows them only when backgrounded.
+function sendFcm(userId, title, body, extra={}) {
+  if(!fcmMessaging) return;
+  const tokens = fcmTokens[userId] || [];
+  if(!tokens.length) return;
+  const data = { title:String(title||'MyWeb Chat'), body:String(body||''), type:String(extra.type||''), ref:String(extra.ref||''), notifId:String(extra.notifId||'') };
+  fcmMessaging.sendEachForMulticast({
+    data,
+    webpush: { headers: { Urgency:'high', TTL:'3600' } },
+    android: { priority:'high' },
+    tokens,
+  }).then(res => {
+    const bad = new Set();
+    res.responses.forEach((r,i)=>{
+      if(!r.success){
+        const code = r.error?.code;
+        if(code==='messaging/registration-token-not-registered' || code==='messaging/invalid-registration-token') bad.add(tokens[i]);
+        else console.warn('FCM send failed:', code, r.error?.message);
+      }
+    });
+    if(bad.size){
+      fcmTokens[userId] = (fcmTokens[userId]||[]).filter(t=>!bad.has(t));
+      saveFcmTokens();
+    }
+  }).catch(e => console.error('FCM sendEachForMulticast error:', e.message));
+}
+
 function pushNotification(userId, type, from, text, ref=null) {
   if(!db.notifications[userId]) db.notifications[userId]=[];
   const n = { id:uuid(), type, from, text, ref, read:false, createdAt:now() };
@@ -176,35 +204,7 @@ function pushNotification(userId, type, from, text, ref=null) {
   db.notifications[userId] = db.notifications[userId].slice(0,50);
   saveNotifications(userId);
   emitToUser(userId,'notification',n);
-
-  // Send FCM push when the user has no active socket (i.e. truly offline / backgrounded)
-  if(fcmMessaging && !userSockets.has(userId)) {
-    const tokens = fcmTokens[userId] || [];
-    if(tokens.length) {
-      const payload = {
-        notification: { title: 'MyWeb Chat', body: text },
-        data: { type, ref: ref || '', notifId: n.id },
-        tokens,
-      };
-      fcmMessaging.sendEachForMulticast(payload).then(res => {
-        const badTokens = new Set();
-        res.responses.forEach((r, i) => {
-          if(!r.success) {
-            const code = r.error?.code;
-            if(code === 'messaging/registration-token-not-registered' ||
-               code === 'messaging/invalid-registration-token') {
-              badTokens.add(tokens[i]);
-            }
-          }
-        });
-        if(badTokens.size) {
-          fcmTokens[userId] = (fcmTokens[userId]||[]).filter(t => !badTokens.has(t));
-          saveFcmTokens();
-        }
-      }).catch(e => console.error('FCM sendEachForMulticast error:', e.message));
-    }
-  }
-
+  sendFcm(userId, 'MyWeb Chat', text, { type, ref, notifId:n.id });
   return n;
 }
 
@@ -464,9 +464,11 @@ io.on('connection', socket=>{
     if(db.messages[data.convoId].length>500) db.messages[data.convoId]=db.messages[data.convoId].slice(-500);
     saveMessages(data.convoId);
     io.to(data.convoId).emit('new_message',{convoId:data.convoId, message:msg});
+    const preview = (data.type==='image'?'📷 Image':text).slice(0,80);
     c.members.forEach(mid=>{
-      if(mid!==uid&&!userSockets.has(mid))
-        pushNotification(mid,'message',uid,`${user.displayName}: ${(data.type==='image'?'📷 Image':text).slice(0,60)}`,data.convoId);
+      if(mid===uid) return;
+      if(!userSockets.has(mid)) pushNotification(mid,'message',uid,`${user.displayName}: ${preview}`,data.convoId);
+      else sendFcm(mid, c.type==='group' ? `${c.name} · ${user.displayName}` : user.displayName, preview, { type:'message', ref:data.convoId });
     });
   });
 

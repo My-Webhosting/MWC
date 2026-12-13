@@ -1,18 +1,11 @@
 /**
  * firebase-messaging-sw.js
- * Firebase Cloud Messaging service worker — handles background push notifications.
- *
- * IMPORTANT: This file must live at the ROOT of your web server (same origin as the app).
- *            The Firebase config here must match what's in index.html / index2.html.
- *
- * Replace all YOUR_* placeholders with the same values you used in the HTML files.
+ * Handles background push (FCM). Must live at the site ROOT.
+ * The server sends DATA-ONLY messages, and this file displays them.
  */
-
-// ── Import Firebase compat SDK (works in SW scope) ───────────
 importScripts('https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js');
 importScripts('https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js');
 
-// ── Firebase config — MUST match the HTML files ───────────────
 firebase.initializeApp({
   apiKey:            'AIzaSyBzewj5fDbxcUfFVny3WpRnN64jmNCDWWo',
   authDomain:        'simple3mwc.firebaseapp.com',
@@ -24,55 +17,42 @@ firebase.initializeApp({
 
 const messaging = firebase.messaging();
 
-/**
- * Background message handler.
- * FCM calls this when the app is closed or in the background.
- * If you send a notification payload from the server, FCM auto-displays it.
- * This handler fires for data-only payloads so you can customise the notification.
- */
+// Take over immediately so updates apply without waiting for tabs to close
+self.addEventListener('install',  () => self.skipWaiting());
+self.addEventListener('activate', e  => e.waitUntil(self.clients.claim()));
+
+const IS_MOBILE = /Android|iPhone|iPad|iPod|Mobile/i.test(self.navigator.userAgent || '');
+const APP_PATH  = IS_MOBILE ? '/index2.html' : '/index.html';
+
+// Background messages (app closed or hidden). Foreground is handled by the page.
 messaging.onBackgroundMessage(payload => {
-  console.log('[FCM SW] Background message received:', payload);
+  const d = payload.data || {};
+  const title = d.title || 'MyWeb Chat';
+  const body  = d.body  || 'You have a new message';
 
-  const { title = 'MyWeb Chat', body = 'You have a new message' } =
-    payload.notification || {};
-
-  // data fields set by server.js pushNotification()
-  const { type, ref, notifId } = payload.data || {};
-
-  self.registration.showNotification(title, {
+  return self.registration.showNotification(title, {
     body,
-    icon:   '/favicon.ico',
-    badge:  '/favicon.ico',
-    tag:    notifId || `mwc-${Date.now()}`,
+    icon:     '/icon-192.png',
+    badge:    '/icon-192.png',
+    tag:      d.ref || d.notifId || 'mwc',   // same convo = replaces, not stacks
     renotify: true,
-    data: { type, ref, notifId, url: self.location.origin },
+    data:     { type: d.type || '', ref: d.ref || '' },
   });
 });
 
-/**
- * Notification click handler — brings the app to the foreground
- * and (when possible) navigates to the relevant conversation.
- */
 self.addEventListener('notificationclick', event => {
   event.notification.close();
+  const { type, ref } = event.notification.data || {};
 
-  const { url, type, ref } = event.notification.data || {};
-  const target = url || self.location.origin;
-
-  event.waitUntil(
-    clients.matchAll({ type: 'window', includeUncontrolled: true }).then(windowClients => {
-      // Focus an existing window if possible
-      for (const client of windowClients) {
-        if (client.url.startsWith(target) && 'focus' in client) {
-          client.focus();
-          // Tell the page to open the right convo / panel
-          if (type === 'message' && ref) client.postMessage({ action: 'open_convo', convoId: ref });
-          else if (type === 'friend_request') client.postMessage({ action: 'open_friends' });
-          return;
-        }
+  event.waitUntil((async () => {
+    const wins = await clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const c of wins) {
+      if (new URL(c.url).origin === self.location.origin && 'focus' in c) {
+        await c.focus();
+        if (type === 'message' && ref) c.postMessage({ action: 'open_convo', convoId: ref });
+        return;
       }
-      // Otherwise open a new tab
-      if (clients.openWindow) return clients.openWindow(target);
-    })
-  );
+    }
+    if (clients.openWindow) return clients.openWindow(APP_PATH);
+  })());
 });
