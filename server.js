@@ -286,6 +286,25 @@ app.post('/api/fcm/unregister', (req,res)=>{
   res.json({ ok: true });
 });
 
+// Send a test push to ONE of the caller's own tokens (used by the "enable notifications" button)
+app.post('/api/fcm/test', async (req,res)=>{
+  const { appwriteId, token } = req.body || {};
+  if(!fcmMessaging) return res.status(503).json({ error:'FCM is not configured on the server (check FIREBASE_SERVICE_ACCOUNT_JSON in Render)' });
+  if(!appwriteId || !token || !(fcmTokens[appwriteId]||[]).includes(token)) return res.status(400).json({ error:'Token not registered yet' });
+  try {
+    await fcmMessaging.send({
+      token,
+      data: { title:'MyWeb Chat', body:'✅ Test notification — push is working', type:'test', ref:'', notifId:'' },
+      webpush: { headers: { Urgency:'high', TTL:'600' } },
+      android: { priority:'high' },
+    });
+    res.json({ ok:true });
+  } catch(e) {
+    console.error('FCM test failed:', e.code, e.message);
+    res.status(500).json({ error: e.code || e.message });
+  }
+});
+
 app.post('/api/profile/sync', (req,res)=>{
   const { appwriteId, username, displayName } = req.body;
   if(!appwriteId||!username) return res.status(400).json({ error:'Missing fields' });

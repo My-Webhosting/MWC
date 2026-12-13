@@ -4,6 +4,11 @@
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 <title>MyWeb Chat</title>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-title" content="MyWeb Chat"/>
+<link rel="icon" type="image/png" href="/icon-192.png"/>
+<link rel="apple-touch-icon" href="/icon-192.png"/>
+<link rel="apple-touch-icon" sizes="180x180" href="/icon-192.png"/>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet"/>
 <script src="https://cdn.jsdelivr.net/npm/appwrite@16.0.2/dist/iife/sdk.min.js"></script>
 <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
@@ -570,27 +575,65 @@ let typingUsers = {};     // convoId → {userId: timeout}
 let serverUrl   = '';
 
 // ══ FCM ═════════════════════════════════════════════════════
-async function initFCM() {
-  if (!fbMessaging) return;
+async function initFCM(manual = false) {
+  const say = (m, t) => { try { toast(m, t); } catch(_) {} };
   try {
-    // Register our service worker for FCM background messages
-    const swReg = await navigator.serviceWorker.register('/firebase-messaging-sw.js');
+    if (!fbMessaging)                 throw new Error('Firebase messaging not supported in this browser');
+    if (!('serviceWorker' in navigator)) throw new Error('Service workers not supported');
+    if (!('Notification' in window) || Notification.permission !== 'granted') throw new Error('Notification permission not granted');
+
+    await navigator.serviceWorker.register('/firebase-messaging-sw.js');
+    const swReg = await navigator.serviceWorker.ready;          // wait until the SW is ACTIVE
+
+    // Remember which page is "the app" so notification taps open the right one
+    try {
+      const c = await caches.open('mwc-meta');
+      const p = location.pathname.endsWith('/') ? '/index.html' : location.pathname;
+      await c.put('/__app_path', new Response(p));
+    } catch(_) {}
+
     const token = await fbMessaging.getToken({ vapidKey: FCM_VAPID_KEY, serviceWorkerRegistration: swReg });
-    if (!token) return;
+    if (!token) throw new Error('Firebase returned no token');
     fcmToken = token;
-    // Register the token with our server
-    await fetch(`${serverUrl}/api/fcm/register`, {
+
+    const base = (serverUrl || document.getElementById('server-url-input').value);
+    const r = await fetch(`${base}/api/fcm/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ appwriteId: me.$id, token }),
     });
-    // Handle foreground messages (app is open)
+    if (!r.ok) throw new Error('Server rejected token (HTTP ' + r.status + ')');
+
     fbMessaging.onMessage(() => { /* foreground: socket already handles it */ });
     console.log('🔥 FCM token registered');
+
+    let firstTime = true;
+    try { firstTime = !localStorage.getItem('mwc_push_ok'); localStorage.setItem('mwc_push_ok', '1'); } catch(_) {}
+    if (manual || firstTime) say('🔔 Push notifications are set up', 's');
+
+    if (manual) {
+      const t = await fetch(`${base}/api/fcm/test`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ appwriteId: me.$id, token }),
+      });
+      const j = await t.json().catch(() => ({}));
+      if (t.ok) say('📨 Test push sent — it should arrive in a few seconds (put the app in the background)', 'i');
+      else say('Test push failed: ' + (j.error || ('HTTP ' + t.status)), 'e');
+    }
   } catch(e) {
-    console.warn('FCM setup failed:', e.message);
+    console.warn('FCM setup failed:', e);
+    say('Push setup failed: ' + (e.message || e), 'e');
   }
 }
+
+// Ask for notification permission on the first tap after login (browsers require a user gesture)
+let _askedNotifPerm = false;
+document.addEventListener('click', () => {
+  if (_askedNotifPerm || !me || !('Notification' in window) || Notification.permission !== 'default') return;
+  _askedNotifPerm = true;
+  Notification.requestPermission().then(p => { if (p === 'granted') initFCM(); });
+}, { capture: true });
 
 async function unregisterFCM() {
   if (!fcmToken || !serverUrl) return;

@@ -53,6 +53,13 @@ self.addEventListener('notificationclick', event => {
         return;
       }
     }
-    if (clients.openWindow) return clients.openWindow(APP_PATH);
+    // No open window: reopen whichever page the user actually uses (saved by the page itself)
+    let path = APP_PATH;
+    try {
+      const cache = await caches.open('mwc-meta');
+      const hit = await cache.match('/__app_path');
+      if (hit) path = await hit.text();
+    } catch (_) {}
+    if (clients.openWindow) return clients.openWindow(path);
   })());
 });
