@@ -21,8 +21,15 @@ const messaging = firebase.messaging();
 self.addEventListener('install',  () => self.skipWaiting());
 self.addEventListener('activate', e  => e.waitUntil(self.clients.claim()));
 
-const IS_MOBILE = /Android|iPhone|iPad|iPod|Mobile/i.test(self.navigator.userAgent || '');
-const APP_PATH  = IS_MOBILE ? '/index2.html' : '/index.html';
+// Everything is relative to the folder this file lives in, so it works at the domain root OR in a subfolder
+const SCOPE       = self.registration.scope;                       // always ends with "/"
+const ICON        = SCOPE + 'icon-192.png';
+const META_KEY    = SCOPE + '__app_path';
+const IS_MOBILE   = /Android|iPhone|iPad|iPod|Mobile/i.test(self.navigator.userAgent || '');
+const DEFAULT_APP = SCOPE + (IS_MOBILE ? 'index2.html' : 'index.html');
+
+// A fetch handler (even a no-op) keeps older Chrome versions happy about installability
+self.addEventListener('fetch', () => {});
 
 // Background messages (app closed or hidden). Foreground is handled by the page.
 messaging.onBackgroundMessage(payload => {
@@ -32,8 +39,8 @@ messaging.onBackgroundMessage(payload => {
 
   return self.registration.showNotification(title, {
     body,
-    icon:     '/icon-192.png',
-    badge:    '/icon-192.png',
+    icon:     ICON,
+    badge:    ICON,
     tag:      d.ref || d.notifId || 'mwc',   // same convo = replaces, not stacks
     renotify: true,
     data:     { type: d.type || '', ref: d.ref || '' },
@@ -54,10 +61,10 @@ self.addEventListener('notificationclick', event => {
       }
     }
     // No open window: reopen whichever page the user actually uses (saved by the page itself)
-    let path = APP_PATH;
+    let path = DEFAULT_APP;
     try {
       const cache = await caches.open('mwc-meta');
-      const hit = await cache.match('/__app_path');
+      const hit = await cache.match(META_KEY);
       if (hit) path = await hit.text();
     } catch (_) {}
     if (clients.openWindow) return clients.openWindow(path);

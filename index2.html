@@ -11,10 +11,10 @@
 <title>MyWeb Chat</title>
 
 <!-- PWA Manifest (inline via data URI) -->
-<link rel="manifest" id="pwa-manifest" href="/manifest-mobile.webmanifest"/>
-<link rel="icon" type="image/png" href="/icon-192.png"/>
-<link rel="apple-touch-icon" href="/icon-192.png"/>
-<link rel="apple-touch-icon" sizes="180x180" href="/icon-192.png"/>
+<link rel="manifest" id="pwa-manifest" href="manifest-mobile.webmanifest"/>
+<link rel="icon" type="image/png" href="icon-192.png"/>
+<link rel="apple-touch-icon" href="icon-192.png"/>
+<link rel="apple-touch-icon" sizes="180x180" href="icon-192.png"/>
 <meta name="apple-mobile-web-app-title" content="MyWeb Chat"/>
 
 
@@ -1424,14 +1424,15 @@ async function initFCM(manual = false) {
     if (!('serviceWorker' in navigator)) throw new Error('Service workers not supported');
     if (!('Notification' in window) || Notification.permission !== 'granted') throw new Error('Notification permission not granted');
 
-    await navigator.serviceWorker.register('/firebase-messaging-sw.js');
+    await navigator.serviceWorker.register('firebase-messaging-sw.js');
     const swReg = await navigator.serviceWorker.ready;          // wait until the SW is ACTIVE
 
     // Remember which page is "the app" so notification taps open the right one
     try {
       const c = await caches.open('mwc-meta');
-      const p = location.pathname.endsWith('/') ? '/index.html' : location.pathname;
-      await c.put('/__app_path', new Response(p));
+      let u = location.href.split('#')[0].split('?')[0];
+      if (u.endsWith('/')) u += 'index.html';
+      await c.put(new URL('__app_path', swReg.scope).href, new Response(u));
     } catch(_) {}
 
     const token = await fbMessaging.getToken({ vapidKey: FCM_VAPID_KEY, serviceWorkerRegistration: swReg });
@@ -2597,10 +2598,10 @@ function updateDisplayName() {
   myProfile.displayName = v; updateProfileUI(); toast('Display name updated!', 's');
 }
 
-// ══ PWA: SERVICE WORKER (manifest is the static /manifest-mobile.webmanifest) ══
+// ══ PWA: SERVICE WORKER (manifest is the static manifest-mobile.webmanifest) ══
 function setupPWA() {
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/firebase-messaging-sw.js')
+    navigator.serviceWorker.register('firebase-messaging-sw.js')
       .then(reg => console.log('[PWA] Service Worker registered', reg.scope))
       .catch(err => console.warn('[PWA] SW registration failed:', err));
     // Notification taps from the service worker
